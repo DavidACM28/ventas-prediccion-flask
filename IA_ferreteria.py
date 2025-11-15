@@ -31,7 +31,7 @@ def predecir_compras():
                 DATE_FORMAT(v.fechaVenta, '%Y-%m') AS mes,
                 SUM(dv.cantidadProducto) AS ventas_mes
             FROM venta v
-            JOIN detalleVenta dv ON v.idVenta = dv.idVenta
+            JOIN detalleventa dv ON v.idVenta = dv.idVenta
             JOIN producto p ON dv.idProducto = p.idProducto
             GROUP BY p.idProducto, mes
             ORDER BY p.idProducto, mes;
