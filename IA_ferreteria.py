@@ -1,13 +1,11 @@
+import os
 import mysql.connector
 from flask import Flask, jsonify
 import pandas as pd
-from sklearn.linear_model import LinearRegression
 import numpy as np
-import os
 
 app = Flask(__name__)
 
-# Configuración de conexión a MySQL
 DB_CONFIG = {
     'host': os.environ.get('DB_HOST'),
     'user': os.environ.get('DB_USER'),
@@ -15,12 +13,15 @@ DB_CONFIG = {
     'database': os.environ.get('DB_NAME'),
 }
 
+@app.route('/health', methods=['GET'])
+def health():
+    return jsonify({'status': 'ok'})
+
 @app.route('/predict', methods=['GET'])
 def predecir_compras():
     try:
         conn = mysql.connector.connect(**DB_CONFIG)
 
-        # === 1. Obtener datos de ventas mensuales ===
         query_ventas = """
             SELECT 
                 p.idProducto,
@@ -41,24 +42,24 @@ def predecir_compras():
         if df.empty:
             return jsonify({'error': 'No hay suficientes registros de venta para generar predicciones.'}), 400
 
-        # === 2. Agrupar por producto y calcular promedio mensual de ventas ===
-        df_promedio = df.groupby(['idProducto', 'nombreProducto', 'stock_actual'])['ventas_mes'].mean().reset_index()
+        # promedio por producto
+        df_promedio = df.groupby(
+            ['idProducto', 'nombreProducto', 'stock_actual']
+        )['ventas_mes'].mean().reset_index()
         df_promedio.rename(columns={'ventas_mes': 'promedio_ventas'}, inplace=True)
 
-        # === 3. Crear modelo de predicción simple ===
-        X = df_promedio[['promedio_ventas', 'stock_actual']]
-        y = np.maximum(df_promedio['promedio_ventas'] * 1.2 - df_promedio['stock_actual'], 0)
-        modelo = LinearRegression().fit(X, y)
+        # cálculo directo sin scikit-learn
+        df_promedio['recomendado_comprar'] = np.maximum(
+            (df_promedio['promedio_ventas'] * 1.2 - df_promedio['stock_actual']).round().astype(int),
+            0
+        )
 
-        # === 4. Generar predicción ===
-        predicciones = modelo.predict(X)
-        df_promedio['recomendado_comprar'] = np.maximum(predicciones.round().astype(int), 0)
-
-        # === 5. Filtrar solo productos con recomendación > 10 ===
         df_filtrado = df_promedio[df_promedio['recomendado_comprar'] > 10]
 
-        # === 6. Resultado final ===
-        resultado = df_filtrado[['nombreProducto', 'stock_actual', 'promedio_ventas', 'recomendado_comprar']].to_dict(orient='records')
+        resultado = df_filtrado[
+            ['nombreProducto', 'stock_actual', 'promedio_ventas', 'recomendado_comprar']
+        ].to_dict(orient='records')
+
         return jsonify(resultado)
 
     except Exception as e:
@@ -66,4 +67,5 @@ def predecir_compras():
 
 
 if __name__ == '__main__':
-    app.run(port=5001, debug=True)
+    port = int(os.environ.get("PORT", 5001))
+    app.run(host='0.0.0.0', port=port, debug=True)
